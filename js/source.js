@@ -5,7 +5,13 @@
   const resignedSpreadsheetId = '1AWOeqhCqmBlSfGI5FWJVU4F77lDGNWBUH-TYpJeiYnI';
   const tabs = [
     {name: 'Results Master', gid: 0, query: 'select *', headers: ['Name','Date','User ID','Total pick','AVERAGE']},
-    {name: 'Sort_Data', gid: 820001, query: 'select *', headers: ['Column Name','UOM Qty','Sort DateTime','Shift Date','Sorter ID'], optional: true},
+    {name: 'Sort_Data', gid: 820001, query: 'select *', headers: ['Column Name','UOM Qty','Sort DateTime','Shift Date','Sorter ID'], headerAlternatives: [
+      ['Column Name'],
+      ['UOM Qty','UOM','QTY / Pack_UOM (P2S: BPS + STP01)'],
+      ['Sort DateTime','Sort DateTime from BQ (numeric/text)'],
+      ['Shift Date','Date shift started'],
+      ['Sorter ID','User ID','Sorter from BF']
+    ], optional: true},
     {name: 'Time_Slot', gid: 820006, query: 'select *', headers: ['Time Slot','Sort Lines','Sorted UOM'], optional: true},
     {name: 'Dashboard', gid: 820003, query: 'select *', headers: ['SORT MONITORING DASHBOARD'], optional: true},
     {name: 'V3 History', gid: 534205775, query: 'select *', headers: ['date','zone','totalPick','productivity','people'], optional: true},
@@ -22,7 +28,8 @@
     const payload = JSON.parse(match[1]);
     if (payload.status !== 'ok' || !payload.table) throw new Error('Google Sheet: ' + (payload.errors?.[0]?.detailed_message || tab.name));
     const headers = payload.table.cols.map(c => c.label);
-    for (const expected of tab.headers) if (!headers.includes(expected)) throw new Error('โครงสร้าง ' + tab.name + ' เปลี่ยน: ไม่พบ ' + expected);
+    const required=tab.headerAlternatives||tab.headers.map(expected=>[expected]);
+    for (const alternatives of required) if (!alternatives.some(expected=>headers.includes(expected))) throw new Error('โครงสร้าง ' + tab.name + ' เปลี่ยน: ไม่พบ ' + alternatives.join(' / '));
     const rows = payload.table.rows.map(row => payload.table.cols.map((col, i) => row.c?.[i]?.v ?? null));
     return {headers, rows: rows.filter(row => row.some(v => v !== null && v !== ''))};
   }
@@ -70,7 +77,8 @@
   function parseCsv(text, tab) {
     const values=csv(text.replace(/^\uFEFF/,''));
     const headers=values.shift()||[];
-    for(const expected of (tab.headers||[]))if(!headers.includes(expected))throw new Error('โครงสร้าง '+tab.name+' เปลี่ยน: ไม่พบ '+expected);
+    const required=tab.headerAlternatives|| (tab.headers||[]).map(expected=>[expected]);
+    for(const alternatives of required)if(!alternatives.some(expected=>headers.includes(expected)))throw new Error('โครงสร้าง '+tab.name+' เปลี่ยน: ไม่พบ '+alternatives.join(' / '));
     const dateColumns=tab.name==='Results Master'?[2]:tab.name==='Update name'?[7,12]:tab.name==='2ND'?[6,8]:[];
     const monthFirst=tab.monthFirstDateColumns||[];
     return {headers,rows:values.map(row=>row.map((v,i)=>
