@@ -446,6 +446,15 @@
     const pos=v=>Math.max(0,Math.min(100,Number(v||0)/scale*100));
     host.innerHTML=`<section class="v3-zone-distribution"><div class="v3-zone-distribution-head"><div><span class="v3-zone-distribution-kicker">PRODUCTIVITY DISTRIBUTION</span><h2>การกระจาย Productivity ของแต่ละ Zone</h2><p>กล่อง = ช่วง P25–P75 · จุดกลาง = Median · เส้นตั้ง = Target · ใช้ดูความต่างระหว่างคน ไม่ดูแค่ค่าเฉลี่ย</p></div><span class="v3-zone-distribution-legend"><i class="box"></i>P25–P75 <i class="median"></i>Median <i class="target"></i>Target</span></div><div class="v3-zone-distribution-list">${items.map(x=>`<article class="v3-zone-distribution-row"><div class="v3-zone-distribution-row-head"><strong>${esc(x.zone.label)}</strong><span>${fmt(x.pass)} / ${fmt(x.values.length)} คนผ่าน · Median ${fmt(x.median,0)}</span></div><div class="v3-distribution-track" title="${esc(x.zone.label)} · ต่ำสุด ${fmt(x.min,0)} · P25 ${fmt(x.p25,0)} · Median ${fmt(x.median,0)} · P75 ${fmt(x.p75,0)} · สูงสุด ${fmt(x.max,0)}"><i class="v3-distribution-whisker" style="left:${pos(x.min)}%;width:${Math.max(1,pos(x.max)-pos(x.min))}%"></i><i class="v3-distribution-box" style="left:${pos(x.p25)}%;width:${Math.max(1,pos(x.p75)-pos(x.p25))}%"></i><i class="v3-distribution-median" style="left:${pos(x.median)}%"></i><i class="v3-distribution-target" style="left:${pos(x.target)}%"></i></div><div class="v3-distribution-scale"><span>ต่ำสุด ${fmt(x.min,0)}</span><span>P25 ${fmt(x.p25,0)}</span><b>Median ${fmt(x.median,0)}</b><span>P75 ${fmt(x.p75,0)}</span><span>สูงสุด ${fmt(x.max,0)}</span></div></article>`).join('')}</div></section>`;
   }
+  function ownerTypeKey(row){
+    const mapped=zone(row),position=String(row?.[33]||'').toUpperCase().trim();
+    // The KPI sheet groups BE under Full Rack; the separate Pick to Sort
+    // column still comes from per-person Sort_Data below.
+    if(mapped?.key==='pickToSortBe')return 'fullRack';
+    if(mapped?.group&&mapped.group!=='pickToSort')return mapped.group;
+    if(/(?:^|[^A-Z0-9])HB(?:-HA)?(?:$|[^A-Z0-9])/.test(position))return 'mezzanine';
+    return '';
+  }
   function ownerTypeSummary(){
     const host=$('v3OwnerTypeSummary');if(!host)return;
     const filters={...(V3Data.filters||{}),owner:'ALL'},start=$('startDate')?.value||'',end=$('endDate')?.value||'';
@@ -461,13 +470,14 @@
     const addCell=(ownerKey,typeKey,item)=>{const owner=ownerBucket(ownerKey),cell=owner.cells.get(typeKey)||{sum:0,count:0,people:new Set()};cell.sum+=item.value;cell.count+=1;if(item.person)cell.people.add(item.person);owner.cells.set(typeKey,cell);};
     const pickBuckets=new Map();
     rows.forEach(row=>{
-      const date=M.date(row[2]),typeKey=M.type(row[36]);
-      if(!date||(start&&date<start)||(end&&date>end)||!typeKey||typeKey==='pickToSort'||zone(row)?.key==='pickToSortBe'||!M.matches(row,filters)||!M.isValidZoneRow(row)||M.number(row[31])<=0)return;
+      const date=M.date(row[2]),typeKey=ownerTypeKey(row);
+      if(!date||(start&&date<start)||(end&&date>end)||!typeKey||!M.matches(row,filters)||!M.isValidZoneRow(row)||M.number(row[31])<=0)return;
       const key=`${M.ownerKey(row[35])}|${typeKey}`,bucket=pickBuckets.get(key)||[];bucket.push(row);pickBuckets.set(key,bucket);
     });
     pickBuckets.forEach((list,key)=>{
       const [ownerKey,typeKey]=key.split('|'),stats=aggregateForMode(list);
-      if(stats.average!==null)ownerBucket(ownerKey).cells.set(typeKey,{sum:stats.average,count:list.length,people:new Set(list.map(M.userId).filter(Boolean))});
+      const count=Number(stats.count)||0,sum=Number(stats.sum);
+      if(stats.average!==null&&count>0)ownerBucket(ownerKey).cells.set(typeKey,{sum:Number.isFinite(sum)?sum:Number(stats.average)*count,count,people:new Set(list.map(M.userId).filter(Boolean))});
     });
     const selectedSystem=String(filters.system||'ALL').trim().toUpperCase(),selectedShift=M.normalizeShift(filters.shift||'ALL');
     if(selectedSystem==='ALL'||selectedSystem==='BPS'){
@@ -490,7 +500,7 @@
     };
     const hasSortPeople=Object.entries(sortPeopleByDate).some(([date,group])=>date&&date>='2026-06-08'&&(!start||date>=start)&&(!end||date<=end)&&(group.people||[]).some(person=>person.valid&&(selectedShift==='ALL'||M.normalizeShift(person.shift)===selectedShift)));
     const period=start&&end?`${dmy(start)}–${dmy(end)}`:start?`ตั้งแต่ ${dmy(start)}`:end?`ถึง ${dmy(end)}`:'ทุกวันที่มีข้อมูล';
-    host.innerHTML=`<section class="v3-owner-type-card"><div class="v3-owner-type-head"><div><span class="v3-owner-type-kicker">OWNER × PICK TYPE</span><h2>Productivity แยกตาม Owner และ Type Pick</h2><p>ใช้ช่วงวัน ระบบ และกะที่เลือก · ตารางนี้เปรียบเทียบทุก Owner โดยไม่ใช้ตัวกรอง Owner</p></div><span class="v3-owner-type-period">${esc(period)}</span></div><div class="v3-owner-type-scroll"><table class="v3-owner-type-table"><thead><tr><th>Owner</th>${types.map(type=>`<th>${esc(type.label)}<small>${esc(type.unit)}</small></th>`).join('')}</tr></thead><tbody>${shownOwners.map(owner=>`<tr><th scope="row">${esc(M.ownerLabel(owner.key))}</th>${types.map(type=>`<td>${displayCell(owner,type)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="v3-owner-type-note">Pick types = ค่าเฉลี่ย Productivity ของแถวที่มี Zone ถูกต้องและค่าเป็นบวก · Pick to Sort = ค่าเฉลี่ยรายคนต่อกะ/วันจาก Sort_Data ที่ผ่านเกณฑ์ (>3 ชม. และ Productivity 0–1,000)${selectedSystem==='PTT'?' · BE อยู่นอกระบบที่เลือก':selectedSystem==='BPS'?' · Pick types อยู่นอกระบบที่เลือก':''}${selectedSystem!=='PTT'&&!hasSortPeople?' · ไม่มี Sort_Data รายบุคคลในช่วงนี้ จึงยังแยก BE ตาม Owner ไม่ได้':''}${hasUnknown?' · รวมรายการที่ไม่พบ Owner ในแถว “ไม่ระบุ Owner”':''}</p></section>`;
+    host.innerHTML=`<section class="v3-owner-type-card"><div class="v3-owner-type-head"><div><span class="v3-owner-type-kicker">OWNER × PICK TYPE</span><h2>Productivity แยกตาม Owner และ Type Pick</h2><p>ใช้ช่วงวัน ระบบ กะ และโหมดคำนวณที่เลือก · จัด Type จาก Position/Zone ตามกลุ่ม KPI · เปรียบเทียบทุก Owner</p></div><span class="v3-owner-type-period">${esc(period)}</span></div><div class="v3-owner-type-scroll"><table class="v3-owner-type-table"><thead><tr><th>Owner</th>${types.map(type=>`<th>${esc(type.label)}<small>${esc(type.unit)}</small></th>`).join('')}</tr></thead><tbody>${shownOwners.map(owner=>`<tr><th scope="row">${esc(M.ownerLabel(owner.key))}</th>${types.map(type=>`<td>${displayCell(owner,type)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="v3-owner-type-note">Pick types = เฉลี่ย Productivity ตาม Position/Zone ที่จัดเข้ากลุ่ม KPI และใช้โหมดปกติหรือ Weight% ตามตัวเลือก · Pick to Sort = ค่าเฉลี่ยรายคนต่อกะ/วันจาก Sort_Data ที่ผ่านเกณฑ์ (>3 ชม. และ Productivity 0–1,000)${selectedSystem==='PTT'?' · BE อยู่นอกระบบที่เลือก':selectedSystem==='BPS'?' · Pick types อยู่นอกระบบที่เลือก':''}${selectedSystem!=='PTT'&&!hasSortPeople?' · ไม่มี Sort_Data รายบุคคลในช่วงนี้ จึงยังแยก BE ตาม Owner ไม่ได้':''}${hasUnknown?' · รวมรายการที่ไม่พบ Owner ในแถว “ไม่ระบุ Owner”':''}</p></section>`;
   }
   function zonePage(){
     if(!$('v3ZoneMap')||!$('v3ZoneTable'))return;
