@@ -17,6 +17,10 @@
     const normalized=(headers||[]).map(sortHeader);for(const name of names||[]){const needle=sortHeader(name);const i=normalized.findIndex(h=>h===needle||h.includes(needle));if(i>=0)return i;}
     return -1;
   }
+  function sortUomColumn(headers){
+    // Prefer numeric quantity fields. `UOM` alone is the pack size (e.g. 6), not the sorted quantity.
+    return sortColumn(headers,['QTY / Pack_UOM (P2S: BPS + STP01)','UOM Qty','UOMQTY','UOM']);
+  }
   function sortDateTime(value){
     if(value instanceof Date&&!Number.isNaN(value.getTime()))return new Date(value.getTime());
     const m=String(value??'').trim().match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?/);if(!m)return null;
@@ -48,7 +52,7 @@
   }
   function sortPeopleSummary(sheets){
     const sheet=sheets&&sheets.Sort_Data;if(!sheet||!sheet.rows||!sheet.rows.length)return {};
-    const headers=sheet.headers||[],c={uom:sortColumn(headers,['UOM Qty','UOM']),dateTime:sortColumn(headers,['Sort DateTime','DateTime']),shift:sortColumn(headers,['Shift','Morning / Night']),shiftDate:sortColumn(headers,['Shift Date','Date shift started']),id:sortColumn(headers,['Sorter ID','User ID','Sorter from BF']),slot:sortColumn(headers,['Time Slot','Hourly slot from BQ'])};
+    const headers=sheet.headers||[],c={uom:sortUomColumn(headers),dateTime:sortColumn(headers,['Sort DateTime','DateTime']),shift:sortColumn(headers,['Shift','Morning / Night']),shiftDate:sortColumn(headers,['Shift Date','Date shift started']),id:sortColumn(headers,['Sorter ID','User ID','Sorter from BF']),slot:sortColumn(headers,['Time Slot','Hourly slot from BQ'])};
     if([c.uom,c.dateTime,c.shift,c.shiftDate,c.id].some(i=>i<0))return {};
     const roster=sheets['2ND']||{},rosterHeaders=roster.headers||[],idColumn=sortColumn(rosterHeaders,['รหัสพนักงาน','User ID']),ownerColumn=sortColumn(rosterHeaders,['BU','Owner']),nameColumn=sortColumn(rosterHeaders,['ชื่อ-นามสกุล (ไทย)','Name']),nickColumn=sortColumn(rosterHeaders,['ชื่อเล่น','Nickname']);
     const rosterById=new Map();
@@ -65,7 +69,7 @@
   }
   function sortTimeSummary(sheets){
     const sheet=sheets&&sheets.Sort_Data;if(!sheet||!sheet.rows||!sheet.rows.length)return {};
-    const headers=sheet.headers||[],c={dateTime:sortColumn(headers,['Sort DateTime','DateTime']),slot:sortColumn(headers,['Time Slot','Hourly slot from BQ']),date:sortColumn(headers,['Shift Date','Date shift started']),uom:sortColumn(headers,['UOM Qty','UOM']),id:sortColumn(headers,['Sorter ID','User ID','Sorter from BF'])};
+    const headers=sheet.headers||[],c={dateTime:sortColumn(headers,['Sort DateTime','DateTime']),slot:sortColumn(headers,['Time Slot','Hourly slot from BQ']),date:sortColumn(headers,['Shift Date','Date shift started']),uom:sortUomColumn(headers),id:sortColumn(headers,['Sorter ID','User ID','Sorter from BF'])};
     if(Object.values(c).some(i=>i<0))return {};
     const groups={};
     for(const row of sheet.rows){

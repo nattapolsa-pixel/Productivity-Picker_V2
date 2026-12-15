@@ -25,7 +25,7 @@ const RESULTS_SHEET_NAME = "Results Master";
 const UPDATE_NAME_SHEET_NAME = "Update name";
 
 const CACHE_SECONDS = 300;
-const CACHE_VERSION = "v52-be-shift-source-of-truth";
+const CACHE_VERSION = "v53-be-uom-quantity-source-column";
 const PICK_TO_SORT_START_DATE_KEY = "2026-06-08";
 const BE_HISTORY_CUTOFF_DATE_KEY = "2026-09-29";
 const V3_HISTORY_SHEET_NAME = "V3 History";
@@ -905,6 +905,11 @@ function findSortDataColumn_(headers, names) {
   return -1;
 }
 
+function findSortDataUomColumn_(headers) {
+  // Prefer numeric quantity fields. `UOM` alone is the pack size (e.g. 6), not the sorted quantity.
+  return findSortDataColumn_(headers, ["QTY / Pack_UOM (P2S: BPS + STP01)", "UOM Qty", "UOMQTY", "UOM"]);
+}
+
 function parseSortDateTime_(value) {
   if (value instanceof Date && !isNaN(value.getTime())) {
     return new Date(value.getTime());
@@ -1012,11 +1017,11 @@ function buildSortPeopleByDate_(ss) {
   const lastColumn = sheet.getLastColumn();
   const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0] || [];
   const columns = {
-    uom: findSortDataColumn_(headers, ["UOM Qty", "UOM"]),
-    dateTime: findSortDataColumn_(headers, ["Sort DateTime", "DateTime"]),
-    shift: findSortDataColumn_(headers, ["Shift"]),
-    shiftDate: findSortDataColumn_(headers, ["Shift Date"]),
-    sorterId: findSortDataColumn_(headers, ["Sorter ID", "User ID"]),
+    uom: findSortDataUomColumn_(headers),
+    dateTime: findSortDataColumn_(headers, ["Sort DateTime", "Sort DateTime from BQ (numeric/text)", "DateTime"]),
+    shift: findSortDataColumn_(headers, ["Shift", "Morning / Night"]),
+    shiftDate: findSortDataColumn_(headers, ["Shift Date", "Date shift started"]),
+    sorterId: findSortDataColumn_(headers, ["Sorter ID", "User ID", "Sorter from BF"]),
     affiliation: findSortDataColumn_(headers, ["Affiliation", "สังกัด"]),
   };
 

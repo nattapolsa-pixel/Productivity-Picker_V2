@@ -1,6 +1,15 @@
 const assert=require('node:assert/strict');
 require('../js/source.js');require('../js/v1-engine.js');require('../js/metrics.js');
 const source=require('../data/snapshot.json'), M=V3Metrics;
+const currentSortHeaders=['QTY / Pack_UOM (P2S: BPS + STP01)','UOM','Sort DateTime from BQ (numeric/text)','Date shift started','Morning / Night','Sorter from BF'];
+const currentSortRows=[['100','6','14/12/2026 07:30','14/12/2026','Morning','E1'],['100','6','14/12/2026 18:00','14/12/2026','Morning','E1']];
+const currentSortFixture={...source.sheets,Sort_Data:{headers:currentSortHeaders,rows:currentSortRows},'2ND':{headers:['รหัสพนักงาน','BU'],rows:[['E1','Punthai']]},'V3 History':{headers:['date','zone','totalPick','productivity','people','source'],rows:[]},__filters:{system:'ALL',owner:'ALL',shift:'ALL'}};
+const currentSortSummary=M.sortPeopleSummary(currentSortFixture)['2026-12-14'];
+assert.equal(currentSortSummary.people[0].total,200,'Use sorted quantity, not UOM pack size');
+assert.equal(currentSortSummary.people[0].owner,'Punthai');
+const currentSortDay=V1Engine.buildIndex(currentSortFixture).dates['2026-12-14'];
+assert.equal(currentSortDay.totalPick,200,'V1 engine should read current Sort_Data quantity and date headers');
+assert.equal(currentSortDay.overall.count,1);
 const rows=source.sheets['Results Master'].rows.filter(r=>M.date(r[2]));
 const index=V1Engine.buildIndex(source.sheets);
 const raw=M.aggregate(rows);

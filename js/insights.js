@@ -486,14 +486,31 @@
     });
     const selectedSystem=String(filters.system||'ALL').trim().toUpperCase(),selectedShift=M.normalizeShift(filters.shift||'ALL');
     if(selectedSystem==='ALL'||selectedSystem==='BPS'){
-      Object.entries(sortPeopleByDate).forEach(([date,group])=>{
+      const beDates=new Set([...Object.keys(sortPeopleByDate),...historyByDate.keys()]);
+      if(sortDashboard?.date)beDates.add(sortDashboard.date);
+      let beTotal=0,beHours=0,beDateCount=0;const bePeople=new Set();
+      [...beDates].sort().forEach(date=>{
         if(!date||date<'2026-06-08'||(start&&date<start)||(end&&date>end))return;
-        (group.people||[]).forEach(person=>{
-          if(!person.valid||!(Number(person.productivity)>0)||(selectedShift!=='ALL'&&M.normalizeShift(person.shift)!==selectedShift))return;
-          const ownerKey=M.ownerKey(person.owner),typeKey=ownerKey==='Punthai'?'fullRack':'pickToSort',value=Number(person.productivity);
-          addStats(ownerKey,typeKey,{sum:value,count:1,average:value},[String(person.userId||'').trim()],'BE','Sort UOM/ชม.','BPS');
-        });
+        const group=sortPeopleByDate[date],allPeople=group?.people||[],saved=historyByDate.get(date);
+        const selectedPeople=allPeople.filter(person=>selectedShift==='ALL'||M.normalizeShift(person.shift)===selectedShift);
+        let total=0,hours=0;
+        // Match the zone map's overall rate by combining quantity and hours across days.
+        if(selectedShift==='ALL'&&Number(saved?.totalPick)>0&&Number(saved?.productivity)>0){total=Number(saved.totalPick);hours=total/Number(saved.productivity);}
+        else if(selectedShift==='ALL'&&sortDashboard?.date===date&&Number(sortDashboard.total)>0&&Number(sortDashboard.productivity)>0){total=Number(sortDashboard.total);hours=total/Number(sortDashboard.productivity);}
+        else{
+          const validPeople=selectedPeople.filter(person=>person.valid&&Number(person.productivity)>0&&Number(person.productivity)<1000);
+          total=validPeople.reduce((sum,person)=>sum+(Number(person.total)||0),0);hours=validPeople.reduce((sum,person)=>sum+(Number(person.hours)||0),0);
+          validPeople.map(person=>String(person.userId||'').trim()).filter(Boolean).forEach(person=>bePeople.add(person));
+        }
+        if(!(total>0)||!(hours>0))return;
+        beTotal+=total;beHours+=hours;beDateCount++;
+        selectedPeople.filter(person=>person.valid).map(person=>String(person.userId||'').trim()).filter(Boolean).forEach(person=>bePeople.add(person));
       });
+      const beProductivity=beHours>0?beTotal/beHours:null;
+      if(beProductivity>0&&beDateCount){
+        // BE is Punthai Full Rack by business rule, so keep the whole-zone rate together there.
+        addStats('Punthai','fullRack',{sum:beProductivity*beDateCount,count:beDateCount,average:beProductivity},[...bePeople],'BE','Sort UOM/ชม.','BPS');
+      }
     }
     const hasUnknown=owners.get('UNKNOWN')?.cells.size>0;
     const ownerOrder=['Mart','Punthai','GFA','UNKNOWN'];
@@ -505,9 +522,8 @@
       const zones=[...cell.zones.entries()].sort((a,b)=>a[0].localeCompare(b[0],'en',{numeric:true})).map(([label,stats])=>`<span class="v3-owner-type-zone"><b>${esc(label)}</b><span>${fmt(stats.sum/stats.count,0)} ${esc(stats.unit||type.unit)}</span></span>`).join('');
       return `<strong>${fmt(cell.sum/cell.count,0)}</strong><small>${countLabel}</small>${zones?`<div class="v3-owner-type-zones" aria-label="Zone และ Productivity">${zones}</div>`:''}`;
     };
-    const hasSortPeople=Object.entries(sortPeopleByDate).some(([date,group])=>date&&date>='2026-06-08'&&(!start||date>=start)&&(!end||date<=end)&&(group.people||[]).some(person=>person.valid&&(selectedShift==='ALL'||M.normalizeShift(person.shift)===selectedShift)));
     const period=start&&end?`${dmy(start)}–${dmy(end)}`:start?`ตั้งแต่ ${dmy(start)}`:end?`ถึง ${dmy(end)}`:'ทุกวันที่มีข้อมูล';
-    host.innerHTML=`<section class="v3-owner-type-card"><div class="v3-owner-type-head"><div><span class="v3-owner-type-kicker">OWNER × PICK TYPE</span><h2>Productivity แยกตาม Owner และ Type Pick</h2><p>ใช้ช่วงวัน ระบบ กะ และโหมดคำนวณที่เลือก · Type อิงกลุ่ม KPI และแสดง Productivity แยกตาม Zone</p></div><span class="v3-owner-type-period">${esc(period)}</span></div><div class="v3-owner-type-scroll"><table class="v3-owner-type-table"><thead><tr><th>Owner</th>${types.map(type=>`<th>${esc(type.label)}<small>${esc(type.unit)} · Zone / Productivity</small></th>`).join('')}</tr></thead><tbody>${shownOwners.map(owner=>`<tr><th scope="row">${esc(M.ownerLabel(owner.key))}</th>${types.map(type=>`<td>${displayCell(owner,type)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="v3-owner-type-note">ตัวเลขใหญ่ = ค่าเฉลี่ยรวมของ Type · รายการย่อย = ค่าเฉลี่ย Productivity ของแต่ละ Zone · Zone BE ของ Punthai รวมไว้ใน Full Rack; BE ของ Owner อื่นแสดงแยก · Pick to Sort ใช้ค่าเฉลี่ยรายคนต่อกะ/วันจาก Sort_Data ที่ผ่านเกณฑ์ (>3 ชม. และ Productivity 0–1,000)${selectedSystem==='PTT'?' · BE อยู่นอกระบบที่เลือก':selectedSystem==='BPS'?' · Pick types อยู่นอกระบบที่เลือก':''}${selectedSystem!=='PTT'&&!hasSortPeople?' · ไม่มี Sort_Data รายบุคคลในช่วงนี้ จึงยังแยก BE ตาม Owner ไม่ได้':''}${hasUnknown?' · รวมรายการที่ไม่พบ Owner ในแถว “ไม่ระบุ Owner”':''}</p></section>`;
+    host.innerHTML=`<section class="v3-owner-type-card"><div class="v3-owner-type-head"><div><span class="v3-owner-type-kicker">OWNER × PICK TYPE</span><h2>Productivity แยกตาม Owner และ Type Pick</h2><p>ใช้ช่วงวัน ระบบ กะ และโหมดคำนวณที่เลือก · Type อิงกลุ่ม KPI และแสดง Productivity แยกตาม Zone</p></div><span class="v3-owner-type-period">${esc(period)}</span></div><div class="v3-owner-type-scroll"><table class="v3-owner-type-table"><thead><tr><th>Owner</th>${types.map(type=>`<th>${esc(type.label)}<small>${esc(type.unit)} · Zone / Productivity</small></th>`).join('')}</tr></thead><tbody>${shownOwners.map(owner=>`<tr><th scope="row">${esc(M.ownerLabel(owner.key))}</th>${types.map(type=>`<td>${displayCell(owner,type)}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="v3-owner-type-note">ตัวเลขใหญ่ = ค่าเฉลี่ยรวมของ Type · รายการย่อย = ค่าเฉลี่ย Productivity ของแต่ละ Zone · Zone BE แสดงใต้ Punthai → Full Rack และใช้ค่าเดียวกับแผนผังโซนเมื่อมีสรุป · เมื่อไม่มีสรุปจะคำนวณจาก Sort_Data ด้วย Sort UOM ÷ Active Hours ของพนักงานที่ผ่านเกณฑ์ (>3 ชม. และ Productivity 0–1,000)${selectedSystem==='PTT'?' · BE อยู่นอกระบบที่เลือก':selectedSystem==='BPS'?' · Pick types อยู่นอกระบบที่เลือก':''}${hasUnknown?' · รวมรายการที่ไม่พบ Owner ในแถว “ไม่ระบุ Owner”':''}</p></section>`;
   }
   function zonePage(){
     if(!$('v3ZoneMap')||!$('v3ZoneTable'))return;
